@@ -1,6 +1,6 @@
 import os
 import json
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Header
 from pydantic import BaseModel
 import google.generativeai as genai
 
@@ -10,20 +10,35 @@ app = FastAPI(
     description="API para estructurar texto desordenado usando IA"
 )
 
-# 2. Configurar la API de Gemini (Reemplazá con tu clave de Google AI Studio)
+# 2. Configurar la API de Gemini 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-genai.configure(api_key=GEMINI_API_KEY)
+if GEMINI_API_KEY:
+    genai.configure(api_key=GEMINI_API_KEY)
 
-# Usamos el modelo Flash que es rapidísimo y barato (ideal para este volumen)
+# Usamos el modelo Flash que es rapidísimo y barato
 model = genai.GenerativeModel('gemini-1.5-flash')
 
 # 3. Definir qué datos va a recibir nuestra API
 class TextPayload(BaseModel):
     texto_sucio: str
 
-# 4. El Endpoint (La ruta que van a llamar los clientes)
+# 4. El Endpoint (Ahora con seguridad de RapidAPI)
 @app.post("/extraer")
-async def estructurar_texto(payload: TextPayload):
+async def estructurar_texto(
+    payload: TextPayload,
+    x_rapidapi_proxy_secret: str = Header(None) # FastAPI busca esta clave oculta
+):
+    # --- BLOQUE DE SEGURIDAD ---
+    secreto_real = os.getenv("RAPIDAPI_SECRET")
+    
+    # Si la petición no trae la clave, o es incorrecta, bloqueamos el acceso
+    if not secreto_real or x_rapidapi_proxy_secret != secreto_real:
+        raise HTTPException(
+            status_code=403, 
+            detail="Acceso denegado. Debes consumir esta API a través de RapidAPI.com"
+        )
+    # ---------------------------
+
     try:
         # Tu propiedad intelectual: el prompt oculto
         prompt = f"""
@@ -42,7 +57,7 @@ async def estructurar_texto(payload: TextPayload):
         try:
             resultado_json = json.loads(response.text.strip())
         except Exception:
-            # Si Gemini se equivoca y manda texto plano, lo encapsulamos para que la API no falle
+            # Si Gemini se equivoca y manda texto plano, lo encapsulamos
             resultado_json = {"error_parseo": "No se pudo formatear", "texto_crudo": response.text}
 
         return resultado_json
